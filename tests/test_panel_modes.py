@@ -79,13 +79,16 @@ class PanelModeTests(unittest.TestCase):
                       patch.object(app, "client_environment", return_value={"LUMINE_RUNTIME_DEPS": deps}),
                       patch.object(app, "_running_images", return_value={"yuanshen.exe"}),
                       patch.object(app.subprocess, "Popen") as start):
-                    self.panel.start_client(host="127.0.0.1", port=port)
+                    self.panel.start_client(host="127.0.0.1", port=port, log_overlay=True)
+                self.assertIn("--log-overlay", start.call_args.args[0])
                 env = start.call_args.kwargs["env"]
                 self.assertEqual(env["MODEL_API_URL"], f"http://127.0.0.1:{port}/v1/chat/completions")
                 self.assertEqual(env["LUMINE_RUNTIME_DEPS"], deps)
                 self.assertIn("127.0.0.1", env["NO_PROXY"].split(","))
                 self.assertIsNone(self.panel.server_proc)
-                self.assertEqual(app.Panel().settings["remote_port"], port)
+                saved = app.Panel().settings
+                self.assertEqual(saved["remote_port"], port)
+                self.assertTrue(saved["log_overlay"])
             finally:
                 server.shutdown()
                 worker.join()

@@ -306,7 +306,7 @@ function Play({ snapshot, settings, setSettings, blocked, perform, runtimeNeeded
           event.preventDefault();
           if (blocked || running || !canPlay) return;
           perform('/api/client/start', { game: settings.game, instruction: settings.instruction,
-            start_delay: Number(settings.delay), ...(remote ? endpoint : {}) });
+            start_delay: Number(settings.delay), log_overlay: settings.logOverlay, ...(remote ? endpoint : {}) });
         }}>
           {remote && <>
             <div className="fields">
@@ -335,6 +335,9 @@ function Play({ snapshot, settings, setSettings, blocked, perform, runtimeNeeded
           <label className="field instruction">任务指令<textarea value={settings.instruction} maxLength="8000" rows="5"
             placeholder="例如：走到前面发光的传送锚点，到了就停下" disabled={blocked || running}
             onChange={event => edit({ instruction: event.target.value })} /></label>
+          <label className="checkbox-field"><input type="checkbox" checked={settings.logOverlay}
+            disabled={blocked || running} onChange={event => edit({ logOverlay: event.target.checked })} />
+            在游戏画面上显示客户端日志</label>
           <div className="actions">
             {running ? <Button type="button" onClick={() => perform('/api/client/stop')} disabled={blocked}><StopIcon />停止</Button>
               : remote && runtimeNeeded ? <Button type="button" onClick={showSetup}>去准备客户端环境</Button>
@@ -400,7 +403,7 @@ function App() {
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
   const [settings, setSettings] = useState({ game: '', instruction: '', delay: 5, margin: 1.5, context: '32768',
-    serverPort: 8000, remoteHost: '', remotePort: 8000 });
+    serverPort: 8000, remoteHost: '', remotePort: 8000, logOverlay: false });
   const firstSnapshot = useRef(true);
   const startAfterPreparation = useRef(null);
   const requestGeneration = useRef(0);
@@ -430,7 +433,8 @@ function App() {
             || next.games.find(game => game.id === next.default_game) || next.games[0];
           setSettings({ game: selected?.id || '', instruction: next.settings.last_instruction || selected?.instruction || '',
             delay: next.settings.start_delay, margin: next.settings.margin_gb, context: String(next.settings.max_len),
-            serverPort: next.settings.server_port, remoteHost: next.settings.remote_host, remotePort: next.settings.remote_port });
+            serverPort: next.settings.server_port, remoteHost: next.settings.remote_host, remotePort: next.settings.remote_port,
+            logOverlay: next.settings.log_overlay === true });
           if (['ready', 'loading'].includes(next.server.state)
             || (next.settings.mode === 'client' && nextSetup.runtime?.state === 'ready')) setView('play');
         }

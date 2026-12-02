@@ -47,7 +47,8 @@ CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW = 0x00000200, 0x08000000
 DEFAULT_GAME = "genshin_impact_cn"
 MODES = {"local", "server", "client"}
 DEFAULT_SETTINGS = {"margin_gb": 1.5, "max_len": 32768, "start_delay": 5, "autostart_server": True,
-                    "mode": "local", "server_port": SERVER_PORT, "remote_host": "", "remote_port": 8000}
+                    "mode": "local", "server_port": SERVER_PORT, "remote_host": "", "remote_port": 8000,
+                    "log_overlay": False}
 DIRECT_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 PANEL_PROTOCOL = "lumine2-windows-panel/1"
 PANEL_AUTHORITY = f"{PANEL_HOST}:{PANEL_PORT}"
@@ -161,6 +162,8 @@ class Panel:
                 pass
         if not isinstance(self.settings["mode"], str) or self.settings["mode"] not in MODES:
             self.settings["mode"] = DEFAULT_SETTINGS["mode"]
+        if type(self.settings["log_overlay"]) is not bool:
+            self.settings["log_overlay"] = DEFAULT_SETTINGS["log_overlay"]
         try:
             _port(self.settings["server_port"])
         except ValueError:
@@ -283,7 +286,7 @@ class Panel:
                 raise ValueError(f"{host}:{port} 未返回兼容的 Lumine2 服务状态")
             return base_url, host, port
 
-    def start_client(self, game=None, instruction=None, start_delay=None, *, host=None, port=None):
+    def start_client(self, game=None, instruction=None, start_delay=None, *, host=None, port=None, log_overlay=None):
         with self.lock:
             mode = self.settings["mode"]
             if mode == "server":
@@ -297,6 +300,9 @@ class Panel:
                 raise ValueError(f"未检测到 {option['process']}，请先启动所选游戏")
             delay = _bounded_value(self.settings["start_delay"] if start_delay is None else start_delay,
                                    "启动倒计时", 0, 60)
+            log_overlay = self.settings["log_overlay"] if log_overlay is None else log_overlay
+            if type(log_overlay) is not bool:
+                raise ValueError("游戏内日志浮窗设置应为布尔值")
             if not isinstance(instruction, (str, type(None))) or len(instruction or "") > 8000:
                 raise ValueError("任务指令最多 8000 字符")
             instruction = (instruction or "").strip() or option["instruction"]
@@ -317,7 +323,8 @@ class Panel:
                     raise ValueError("模型服务尚未就绪")
             proxy_bypass = os.environ.get("no_proxy") or os.environ.get("NO_PROXY")
             extra_env["NO_PROXY"] = extra_env["no_proxy"] = ",".join(filter(None, (proxy_bypass, host)))
-            self.save_settings(start_delay=delay, last_instruction=instruction, last_game=option["id"], **changes)
+            self.save_settings(start_delay=delay, last_instruction=instruction, last_game=option["id"],
+                               log_overlay=log_overlay, **changes)
             self._release_stop_event()
             run_id = uuid4().hex[:10]
             event_name = f"Local\\Lumine2PanelStop-{run_id}"
@@ -329,12 +336,15 @@ class Panel:
             env = child_env({"LUMINE_STOP_EVENT": event_name, "TEMP": str(scratch), "TMP": str(scratch),
                              "PYTHONPATH": str(CLIENT_DIR), "MODEL_API_URL": base_url + "/v1/chat/completions",
                              **extra_env})
+            args = [str(CLIENT_PY), "run.py", "--game", option["id"], "--process-name", option["process"],
+                    "--instruction", instruction, "--start-delay", str(delay), "--max-steps", "0",
+                    "--execution-data-path", str(run_log)]
+            if log_overlay:
+                args.append("--log-overlay")
             try:
                 with CLIENT_OUT.open("wb") as log:
                     self.client_proc = subprocess.Popen(
-                        [str(CLIENT_PY), "run.py", "--game", option["id"], "--process-name", option["process"],
-                         "--instruction", instruction, "--start-delay", str(delay), "--max-steps", "0",
-                         "--execution-data-path", str(run_log)],
+                        args,
                         cwd=CLIENT_DIR, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                         creationflags=CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
             except OSError:
@@ -493,7 +503,7 @@ class Handler(BaseHTTPRequestHandler):
                 PANEL.stop_server()
             elif self.path == "/api/client/start":
                 PANEL.start_client(body.get("game"), body.get("instruction"), body.get("start_delay"),
-                                   host=body.get("host"), port=body.get("port"))
+                                   host=body.get("host"), port=body.get("port"), log_overlay=body.get("log_overlay"))
             elif self.path == "/api/client/check":
                 with PANEL.lock:
                     _, host, port = PANEL.check_remote(body.get("host"), body.get("port"))

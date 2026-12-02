@@ -1,6 +1,7 @@
 """Command line, prompt loading, and startup for the evaluation loop."""
 
 import argparse
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 
@@ -23,8 +24,11 @@ def parse_args(argv=None):
     parser.add_argument("--game", help="Prompt name in prompts/games/; omit to choose interactively")
     parser.add_argument("--start-delay", type=float, default=5,
                         help="Seconds before focusing/controlling the game (default: %(default)s)")
-    parser.add_argument("--monitor-index", type=int,
-                        help="Capture an entire display by its 1-based index (default: capture the game window)")
+    capture_options = parser.add_mutually_exclusive_group()
+    capture_options.add_argument("--monitor-index", type=int,
+                                 help="Capture an entire display by its 1-based index (default: capture the game window)")
+    capture_options.add_argument("--log-overlay", action="store_true",
+                                 help="Show recent client output over the game while capturing only the game window")
     parser.add_argument("--max-steps", type=int, default=0, help="0 runs until Ctrl+F12")
     parser.add_argument("--execution-data-path", type=Path)
     parser.add_argument("--config", type=Path,
@@ -117,6 +121,7 @@ def run_evaluation(run_loop, argv=None):
     print(f"Instruction: {args.instruction}", flush=True)
     print(f"Keys released at batch handoff: {', '.join(sorted(args.handoff_release_keys)) or '(none)'}", flush=True)
     from lumine2_client.env.game_env import GeneralGameEnv
+    from lumine2_client.env.log_overlay import game_log_overlay
     from lumine2_client.model.client import make_model_client
     save_path = args.execution_data_path or Path(
         f"execution_data/general_game_async_{datetime.now():%Y%m%d_%H%M%S_%f}.jsonl"
@@ -142,7 +147,8 @@ def run_evaluation(run_loop, argv=None):
                                   monitor_index=args.monitor_index, stop_event=stop.event,
                                   process_name=args.process_name)
             try:
-                with save_path.open("a", encoding="utf-8") as fout:
+                overlay = game_log_overlay(game) if args.log_overlay else nullcontext()
+                with overlay, save_path.open("a", encoding="utf-8") as fout:
                     run_loop(game, model, args, fout, system_prompt=system_prompt)
             finally:
                 game.close()
