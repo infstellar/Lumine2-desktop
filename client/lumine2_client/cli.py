@@ -18,12 +18,13 @@ def parse_args(argv=None):
                         help="Task instruction; overrides games.<game>.instruction and "
                              "default_instruction in config.json")
     parser.add_argument("--process-name",
-                        help="Running game executable name, e.g. GTA5.exe (used to focus the game window); "
+                        help="Running game executable name, e.g. GTA5.exe (used to identify the game window); "
                              "overrides games.<game>.process_name in config.json")
     parser.add_argument("--game", help="Prompt name in prompts/games/; omit to choose interactively")
     parser.add_argument("--start-delay", type=float, default=5,
                         help="Seconds before focusing/controlling the game (default: %(default)s)")
-    parser.add_argument("--monitor-index", type=int, default=1)
+    parser.add_argument("--monitor-index", type=int,
+                        help="Capture an entire display by its 1-based index (default: capture the game window)")
     parser.add_argument("--max-steps", type=int, default=0, help="0 runs until Ctrl+F12")
     parser.add_argument("--execution-data-path", type=Path)
     parser.add_argument("--config", type=Path,
@@ -37,7 +38,7 @@ def parse_args(argv=None):
         parser.error("--instruction must not be empty")
     if not 0 <= args.start_delay < float("inf"):
         parser.error("--start-delay must be finite and >= 0")
-    if args.monitor_index < 1 or args.max_steps < 0:
+    if (args.monitor_index is not None and args.monitor_index < 1) or args.max_steps < 0:
         parser.error("--monitor-index must be >= 1 and --max-steps must be >= 0")
     return args
 
