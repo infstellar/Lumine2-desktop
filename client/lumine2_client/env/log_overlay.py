@@ -1,5 +1,6 @@
 """Show recent client output in its own Win32 window over the game."""
 
+from collections import deque
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import ctypes
 from ctypes import wintypes
@@ -11,14 +12,21 @@ class _LogTail:
     def __init__(self):
         self.lock = threading.Lock()
         self.text = ""
+        self.thoughts = deque(maxlen=12)
 
     def append(self, text):
         with self.lock:
             self.text = (self.text + text)[-4096:]
 
+    def add_thought(self, step, text):
+        if text := text.strip():
+            with self.lock:
+                self.thoughts.appendleft(f"#{step}  {text[:4096]}")
+
     def lines(self):
         with self.lock:
-            return tuple(line.strip()[:800] for line in self.text.splitlines()[-5:] if line.strip())
+            logs = tuple(line.strip() for line in reversed(self.text.splitlines()) if line.strip())
+            return tuple(self.thoughts), logs[:8]
 
 
 class _Tee:
@@ -53,7 +61,7 @@ def game_log_overlay(game):
     worker.start()
     try:
         with redirect_stdout(_Tee(sys.stdout, tail)), redirect_stderr(_Tee(stderr, tail)):
-            yield
+            yield tail
     finally:
         stop.set()
         worker.join(timeout=1)
@@ -72,7 +80,7 @@ def _show_overlay(game, tail, stop):
     user32.GetDpiForWindow.argtypes = [wintypes.HWND]
     user32.GetDpiForWindow.restype = wintypes.UINT
 
-    lines, dpi, font_dpi = (), 96, None
+    lines, dpi, font_dpi = ((), ()), 96, None
     brush = gui.CreateSolidBrush(api.RGB(21, 24, 30))
     font = hwnd = atom = None
     instance = api.GetModuleHandle(None)
@@ -121,7 +129,7 @@ def _show_overlay(game, tail, stop):
                 dpi = user32.GetDpiForWindow(target) or 96
                 inset = 12 * dpi // 96
                 if width >= 240 * dpi // 96 and height >= 200 * dpi // 96:
-                    overlay_height = 148 * dpi // 96
+                    overlay_height = min(296 * dpi // 96, height - 2 * inset)
                     bounds = (x + inset, y + height - inset - overlay_height,
                               min(width - 2 * inset, 650 * dpi // 96), overlay_height, dpi)
             if bounds != previous_bounds:
@@ -158,17 +166,34 @@ def _show_overlay(game, tail, stop):
 
 def _draw_text(gui, con, api, dc, bounds, lines, dpi):
     _, _, width, height = bounds
-    pad, row = 9 * dpi // 96, 21 * dpi // 96
+    split = height * 3 // 4
+    pad, row = 4 * dpi // 96, 18 * dpi // 96
+    divider = gui.CreateSolidBrush(api.RGB(74, 83, 99))
+    try:
+        gui.FillRect(dc, (0, split, width, split + max(1, dpi // 96)), divider)
+    finally:
+        gui.DeleteObject(divider)
     gui.SetBkMode(dc, con.TRANSPARENT)
+    thoughts, logs = lines
+    _draw_pane(gui, con, api, dc, width, 0, split, pad, row, "推理",
+               thoughts or ("等待模型输出推理文字…",))
+    _draw_pane(gui, con, api, dc, width, split, height, pad, row, "Lumine2 游戏日志",
+               logs)
+
+
+def _draw_pane(gui, con, api, dc, width, top, bottom, pad, row, title, lines):
     gui.SetTextColor(dc, api.RGB(160, 206, 255))
-    gui.DrawText(dc, "Lumine2 游戏日志", -1, (pad, pad, width - pad, pad + row), con.DT_SINGLELINE)
+    y = top + pad
+    gui.DrawText(dc, title, -1, (pad, y, width - pad, y + row), con.DT_SINGLELINE)
     gui.SetTextColor(dc, api.RGB(245, 248, 253))
     flags = con.DT_WORDBREAK | con.DT_END_ELLIPSIS | con.DT_NOPREFIX
-    y = pad + row
-    for line in reversed(lines):
-        measured, _ = gui.DrawText(dc, line, -1, (pad, 0, width - pad, 0), flags | con.DT_CALCRECT)
-        bottom = min(height - pad, y + min(3 * row, max(row, measured)))
-        if bottom - y < row:
+    y += row
+    row_height = gui.GetTextMetrics(dc)["Height"]
+    for line in lines:
+        available = (bottom - pad - y) // row_height * row_height
+        if available < row_height:
             break
-        gui.DrawText(dc, line, -1, (pad, y, width - pad, bottom), flags)
-        y = bottom
+        measured, _ = gui.DrawText(dc, line, -1, (pad, 0, width - pad, 0), flags | con.DT_CALCRECT)
+        text_bottom = y + min(available, max(row_height, measured))
+        gui.DrawText(dc, line, -1, (pad, y, width - pad, text_bottom), flags)
+        y = text_bottom + pad // 2

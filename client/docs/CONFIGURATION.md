@@ -183,7 +183,7 @@ Key names follow `FORMAT_MAPPING` in `lumine2_client/model/action_protocol.py` a
 
 By default, the client captures only the game window. If `process_name` is not set, switch to the game before the countdown ends: the client captures the window that is in the foreground at that point. Capture failures never fall back to a full display. To explicitly capture a full display, pass `--monitor-index N` (Windows determines the numbering; display 1 is usually the primary display).
 
-Enable the client log overlay in the desktop panel or pass `--log-overlay` to see recent client output in the bottom-left corner while the game is in the foreground. It supports windowed and borderless modes and lets mouse input reach the game. Lumine's game window capture excludes the overlay. `--log-overlay` and `--monitor-index` are mutually exclusive.
+Enable the client log overlay in the desktop panel or pass `--log-overlay` to show it in the bottom-left corner while the game is in the foreground. The upper pane shows reasoning when the model emits text. The lower pane shows all kinds of recent client logs, including actions. Mouse input passes through to the game, and Lumine's game window capture excludes the overlay. `--log-overlay` and `--monitor-index` are mutually exclusive.
 
 <a id="modes"></a>
 

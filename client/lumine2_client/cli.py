@@ -148,8 +148,8 @@ def run_evaluation(run_loop, argv=None):
                                   process_name=args.process_name)
             try:
                 overlay = game_log_overlay(game) if args.log_overlay else nullcontext()
-                with overlay, save_path.open("a", encoding="utf-8") as fout:
-                    run_loop(game, model, args, fout, system_prompt=system_prompt)
+                with overlay as overlay_log, save_path.open("a", encoding="utf-8") as fout:
+                    run_loop(game, model, args, fout, system_prompt=system_prompt, overlay_log=overlay_log)
             finally:
                 game.close()
     except KeyboardInterrupt:
